@@ -1,11 +1,12 @@
 import {
-  addTier, bookTickets, cancelBooking, createEvent, createStore,
+  addTier, bookTickets, cancelBooking, createEvent, createStore, publishEvent,
   findBookingByReference, joinWaitlist,
 } from '../src/domain/inventory.js';
 
 const store = createStore();
-const event = createEvent(store, { name: 'Summer Sounds', venue: 'Lagos Arena' });
+const event = createEvent(store, { name: 'Summer Sounds', city: 'Lagos', venue: 'Lagos Arena', startsAt: '2026-12-05T17:00:00.000Z' });
 const tier = addTier(store, event.id, { name: 'General Admission', priceCents: 250000, capacity: 3 });
+publishEvent(store, event.id);
 
 console.log(`Event: ${event.name} at ${event.venue}`);
 const ada = bookTickets(store, tier.id, { attendeeName: 'Ada', quantity: 2 });

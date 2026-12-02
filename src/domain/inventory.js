@@ -25,6 +25,21 @@ function requireCents(value) {
   return value;
 }
 
+function requireIsoDate(value, label = 'date') {
+  if (typeof value !== 'string') fail(`${label} must be a valid ISO date`);
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(value);
+  if (!match) fail(`${label} must be a valid ISO date`);
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const calendarDate = new Date(Date.UTC(year, month - 1, day));
+  if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== day || !Number.isFinite(Date.parse(value))) {
+    fail(`${label} must be a real ISO date`);
+  }
+  return value;
+}
+
 export function createStore() {
   return {
     events: new Map(),
@@ -38,11 +53,19 @@ export function createStore() {
 export function createEvent(store, details) {
   requireStore(store);
   if (!details || typeof details !== 'object' || Array.isArray(details)) fail('Event details are required');
+  const title = requireText(details.title ?? details.name, 'title');
+  const city = requireText(details.city, 'city');
+  const venue = requireText(details.venue, 'venue');
+  const date = requireIsoDate(details.date ?? details.startsAt);
   const event = {
     id: newId(),
-    name: requireText(details.name, 'name'),
-    venue: requireText(details.venue, 'venue'),
-    startsAt: details.startsAt === undefined ? null : requireText(details.startsAt, 'startsAt'),
+    title,
+    name: title,
+    city,
+    venue,
+    date,
+    startsAt: date,
+    status: 'DRAFT',
     createdAt: new Date().toISOString(),
   };
   store.events.set(event.id, event);
@@ -61,9 +84,62 @@ export function addTier(store, eventId, details) {
     priceCents: requireCents(details.priceCents),
     capacity: requirePositiveInteger(details.capacity, 'capacity'),
     sold: 0,
+    get seatsLeft() { return this.capacity - this.sold; },
   };
   store.tiers.set(tier.id, tier);
   return tier;
+}
+
+export function publishEvent(store, eventId) {
+  requireStore(store);
+  requireText(eventId, 'eventId');
+  const event = store.events.get(eventId);
+  if (!event) fail('Event was not found', 'NOT_FOUND');
+  const hasTier = Array.from(store.tiers.values()).some((tier) => tier.eventId === eventId);
+  if (!hasTier) fail('An event needs at least one ticket tier before publishing', 'INVALID_STATE');
+  event.status = 'PUBLISHED';
+  return event;
+}
+
+export function unpublishEvent(store, eventId) {
+  requireStore(store);
+  requireText(eventId, 'eventId');
+  const event = store.events.get(eventId);
+  if (!event) fail('Event was not found', 'NOT_FOUND');
+  event.status = 'DRAFT';
+  return event;
+}
+
+export function listEventSummaries(store, options = {}) {
+  requireStore(store);
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('options must be an object');
+  const { publishedOnly = true } = options;
+  if (typeof publishedOnly !== 'boolean') fail('publishedOnly must be a boolean');
+  const events = [];
+  for (const event of store.events.values()) {
+    if (publishedOnly && event.status !== 'PUBLISHED') continue;
+    const tiers = [];
+    for (const tier of store.tiers.values()) {
+      if (tier.eventId === event.id) {
+        tiers.push({
+          id: tier.id,
+          name: tier.name,
+          priceCents: tier.priceCents,
+          capacity: tier.capacity,
+          sold: tier.sold,
+          seatsLeft: tier.capacity - tier.sold,
+        });
+      }
+    }
+    const prices = tiers.map((tier) => tier.priceCents);
+    events.push({
+      ...event,
+      tiers,
+      cheapestPriceCents: prices.length ? Math.min(...prices) : null,
+      availableTickets: tiers.reduce((total, tier) => total + tier.seatsLeft, 0),
+    });
+  }
+  return events;
 }
 
 function requireTier(store, tierId) {
@@ -80,6 +156,8 @@ export function bookTickets(store, tierId, details) {
   const attendeeName = requireText(details.attendeeName, 'attendeeName');
   const quantity = requirePositiveInteger(details.quantity, 'quantity');
   if (quantity > 10) fail('A booking cannot exceed 10 tickets');
+  const event = store.events.get(tier.eventId);
+  if (!event || event.status !== 'PUBLISHED') fail('Tickets can only be booked for a published event', 'INVALID_STATE');
   if (tier.capacity - tier.sold < quantity) fail('Not enough tickets remain', 'SOLD_OUT');
 
   let reference;
@@ -87,7 +165,7 @@ export function bookTickets(store, tierId, details) {
   const booking = {
     id: newId(), reference, eventId: tier.eventId, tierId: tier.id,
     attendeeName, quantity, totalCents: tier.priceCents * quantity,
-    status: 'CONFIRMED', createdAt: new Date().toISOString(), cancelledAt: null,
+    status: 'PENDING', createdAt: new Date().toISOString(), cancelledAt: null,
   };
   if (!Number.isSafeInteger(booking.totalCents)) fail('Booking total exceeds the supported money range');
 
