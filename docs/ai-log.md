@@ -12,3 +12,9 @@
 - **S04 criteria used:** (1) Publishing an event with a ticket tier makes it public. (2) Publishing without a tier fails with `INVALID_STATE` and leaves it a draft. (3) Unpublishing returns it to draft and hides it from the public list while keeping it in the organizer list.
 - **Returned:** Added merge sort, event search, publishing/unpublishing and event summaries, plus tests for S02, S03, S04, S05 and S06. Booking now requires a published event and creates a pending booking, so the demo publishes before booking.
 - **Review and changes:** The first test run exposed incorrect expected results in tests for events without tiers; corrected those expectations and made price filters exclude no-tier events. `npm test` then passed all tests.
+
+## Build 3
+
+- **Asked:** Document the layers/data/state flow, add the booking state machine, and build a small Node HTTP router/server with static files and consistent errors.
+- **Returned:** Added architecture diagrams, the explicit booking transition map, route matching, health and API error responses, safe static-file resolution, server configuration, and HTTP/state-machine tests.
+- **Review and changes:** A traversal test initially expected a 403, but WHATWG URL parsing normalized the encoded traversal before routing and safely returned 404. Updated the assertion to require that traversal never returns a file successfully. No stack traces are returned to clients.
