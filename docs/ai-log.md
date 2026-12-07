@@ -24,3 +24,9 @@
 - **Asked:** Add an in-memory repository, event and booking services, a mock payment gateway, REST routes, curl examples, and real-server API tests.
 - **Returned:** Added async repository methods, services that reuse domain inventory/search/state rules, routes for events and bookings, a card-number-free mock gateway, examples and API tests.
 - **Review and changes:** `npm test` passed all 48 tests, including real HTTP requests covering event setup, search, booking, payment decline/retry, ownership, repeat payment rejection, cancellation and returned seats. No unresolved rule from the prompt.
+
+## Build 5, phase 1
+
+- **Asked:** Move the existing API repository to SQLite, add the constrained schema, persistent server database, seed script, and a simultaneous 50-person last-seat demo. Keep the known race unfixed in this phase.
+- **Returned:** Added `node:sqlite` connection/schema, a SQLite repository implementing the existing repository methods, production server wiring, an idempotent seed script, and a fresh-database oversell demonstration.
+- **Review and changes:** `npm run seed` created the sample event. `npm run oversell` reproduced the race: 50 bookings succeeded for one seat while the stored sold counter remained 1. Added `data/` to `.gitignore` so the local database file is not committed. The atomic inventory fix remains for phase 2.

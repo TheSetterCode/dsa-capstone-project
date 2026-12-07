@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createRouter } from './router.js';
 import { DomainError } from '../domain/errors.js';
 import { createMemoryRepository } from '../repositories/memory.js';
+import { createSQLiteRepository } from '../repositories/sqlite.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
 import { addEventTier, createEvent, publishEvent, searchPublishedEvents } from '../services/eventService.js';
 import { cancelPendingBooking, createBooking, payForBooking } from '../services/bookingService.js';
@@ -54,7 +55,7 @@ async function serveStatic(pathname, response) {
 }
 
 export function createApp() {
-  return createApiServer();
+  return createApiServer({ repository: createSQLiteRepository() });
 }
 
 export function createApiServer({ repository = createMemoryRepository(), paymentGateway = createMockPaymentGateway() } = {}) {

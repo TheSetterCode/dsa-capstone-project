@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 function parsePort(value) {
   if (value === undefined || value === '') return 3000;
   const port = Number(value);
@@ -5,4 +7,7 @@ function parsePort(value) {
   return port;
 }
 
-export const config = Object.freeze({ port: parsePort(process.env.PORT) });
+export const config = Object.freeze({
+  port: parsePort(process.env.PORT),
+  databasePath: process.env.DATABASE_PATH || path.resolve('data/ticketing.db'),
+});
