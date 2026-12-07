@@ -4,6 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRouter } from './router.js';
 import { DomainError } from '../domain/errors.js';
+import { createMemoryRepository } from '../repositories/memory.js';
+import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
+import { addEventTier, createEvent, publishEvent, searchPublishedEvents } from '../services/eventService.js';
+import { cancelPendingBooking, createBooking, payForBooking } from '../services/bookingService.js';
 
 const publicDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public');
 const mimeTypes = new Map([
@@ -50,8 +54,56 @@ async function serveStatic(pathname, response) {
 }
 
 export function createApp() {
+  return createApiServer();
+}
+
+export function createApiServer({ repository = createMemoryRepository(), paymentGateway = createMockPaymentGateway() } = {}) {
   const router = createRouter();
   router.add('GET', '/health', () => ({ status: 200, body: { status: 'ok' } }));
+  router.add('POST', '/api/events', async ({ request }) => {
+    const userId = request.headers['x-user-id'];
+    if (!userId) throw new DomainError('x-user-id header is required', 'VALIDATION');
+    const event = await createEvent(repository, request.body, userId);
+    return { status: 201, body: event };
+  });
+  router.add('POST', '/api/events/:id/tiers', async ({ request, params }) => {
+    if (!request.headers['x-user-id']) throw new DomainError('x-user-id header is required', 'VALIDATION');
+    const tier = await addEventTier(repository, params.id, request.body);
+    return { status: 201, body: tier };
+  });
+  router.add('POST', '/api/events/:id/publish', async ({ request, params }) => {
+    if (!request.headers['x-user-id']) throw new DomainError('x-user-id header is required', 'VALIDATION');
+    const event = await publishEvent(repository, params.id);
+    return { status: 200, body: event };
+  });
+  router.add('GET', '/api/events', async ({ request }) => {
+    const params = new URL(request.url, 'http://localhost').searchParams;
+    const criteria = {};
+    for (const key of ['q', 'city', 'from', 'to']) if (params.has(key)) criteria[key] = params.get(key);
+    if (params.has('maxPriceCents')) criteria.maxPriceCents = Number(params.get('maxPriceCents'));
+    if (params.has('onlyAvailable')) {
+      const value = params.get('onlyAvailable');
+      criteria.onlyAvailable = value === 'true' ? true : value === 'false' ? false : value;
+    }
+    const events = await searchPublishedEvents(repository, criteria, params.get('sortBy') ?? 'date');
+    return { status: 200, body: { events } };
+  });
+  router.add('POST', '/api/bookings', async ({ request }) => {
+    const booking = await createBooking(repository, { ...request.body, userId: request.headers['x-user-id'] });
+    return { status: 201, body: booking };
+  });
+  router.add('POST', '/api/bookings/:reference/pay', async ({ request, params }) => {
+    const userId = request.headers['x-user-id'];
+    if (!userId) throw new DomainError('x-user-id header is required', 'VALIDATION');
+    const booking = await payForBooking(repository, paymentGateway, params.reference, userId, { decline: request.body?.decline === true });
+    return { status: 200, body: booking };
+  });
+  router.add('POST', '/api/bookings/:reference/cancel', async ({ request, params }) => {
+    const userId = request.headers['x-user-id'];
+    if (!userId) throw new DomainError('x-user-id header is required', 'VALIDATION');
+    const booking = await cancelPendingBooking(repository, params.reference, userId);
+    return { status: 200, body: booking };
+  });
 
   return createServer(async (request, response) => {
     try {
@@ -74,7 +126,12 @@ export function createApp() {
       }
       sendJson(response, 404, { error: { code: 'NOT_FOUND', message: 'Resource was not found' } });
     } catch (error) {
-      const status = error.code === 'BAD_JSON' ? 400 : error.code === 'PAYLOAD_TOO_LARGE' ? 413 : error.code === 'FORBIDDEN' ? 403 : 500;
+      const status = error.code === 'BAD_JSON' || error.code === 'VALIDATION' ? 400
+        : error.code === 'PAYLOAD_TOO_LARGE' ? 413
+          : error.code === 'FORBIDDEN' ? 403
+            : error.code === 'NOT_FOUND' ? 404
+              : error.code === 'INVALID_TRANSITION' || error.code === 'INVALID_STATE' ? 409
+                : error.code === 'PAYMENT_DECLINED' ? 402 : 500;
       const code = error instanceof DomainError ? error.code : 'INTERNAL_ERROR';
       const message = error instanceof DomainError ? error.message : 'Internal server error';
       if (!response.headersSent) sendJson(response, status, { error: { code, message } });

@@ -18,3 +18,9 @@
 - **Asked:** Document the layers/data/state flow, add the booking state machine, and build a small Node HTTP router/server with static files and consistent errors.
 - **Returned:** Added architecture diagrams, the explicit booking transition map, route matching, health and API error responses, safe static-file resolution, server configuration, and HTTP/state-machine tests.
 - **Review and changes:** A traversal test initially expected a 403, but WHATWG URL parsing normalized the encoded traversal before routing and safely returned 404. Updated the assertion to require that traversal never returns a file successfully. No stack traces are returned to clients.
+
+## Build 4
+
+- **Asked:** Add an in-memory repository, event and booking services, a mock payment gateway, REST routes, curl examples, and real-server API tests.
+- **Returned:** Added async repository methods, services that reuse domain inventory/search/state rules, routes for events and bookings, a card-number-free mock gateway, examples and API tests.
+- **Review and changes:** `npm test` passed all 48 tests, including real HTTP requests covering event setup, search, booking, payment decline/retry, ownership, repeat payment rejection, cancellation and returned seats. No unresolved rule from the prompt.
