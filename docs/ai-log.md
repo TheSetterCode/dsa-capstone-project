@@ -30,3 +30,9 @@
 - **Asked:** Move the existing API repository to SQLite, add the constrained schema, persistent server database, seed script, and a simultaneous 50-person last-seat demo. Keep the known race unfixed in this phase.
 - **Returned:** Added `node:sqlite` connection/schema, a SQLite repository implementing the existing repository methods, production server wiring, an idempotent seed script, and a fresh-database oversell demonstration.
 - **Review and changes:** `npm run seed` created the sample event. `npm run oversell` reproduced the race: 50 bookings succeeded for one seat while the stored sold counter remained 1. Added `data/` to `.gitignore` so the local database file is not committed. The atomic inventory fix remains for phase 2.
+
+## Build 5, phase 2
+
+- **Asked:** Fix overselling inside SQLite with one conditional seat-reservation statement, test 50 simultaneous bookings, and show results before and after.
+- **Returned:** Added `reserveTickets` to both repository implementations. SQLite uses one `UPDATE ... SET sold = sold + ? ... AND sold + ? <= capacity`; the service uses the affected-row result before saving the booking.
+- **Review and changes:** `npm test` passed all 49 tests. The new oversell test gets exactly one success and 49 `SOLD_OUT` responses. The demo now compares the unsafe flow (50 successes for 1 seat) with the fixed flow (1 success, 49 rejected). No unresolved rules.

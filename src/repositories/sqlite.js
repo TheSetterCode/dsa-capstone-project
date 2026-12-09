@@ -78,6 +78,12 @@ export function createSQLiteRepository(database = getDatabase()) {
         .run(tier.name, tier.priceCents, tier.capacity, tier.sold, tier.id);
       return Number(result.changes) ? this.getTier(tier.id) : null;
     },
+    async reserveTickets(tierId, quantity) {
+      const result = database.prepare(
+        'UPDATE ticket_tiers SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity',
+      ).run(quantity, tierId, quantity);
+      return Number(result.changes) === 1;
+    },
     async createBooking(booking) {
       const userId = booking.userId ?? 'seed-attendee';
       ensureUser.run(userId, userId, `${userId}@local.test`, new Date().toISOString());

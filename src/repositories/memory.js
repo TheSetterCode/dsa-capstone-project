@@ -12,6 +12,12 @@ export function createMemoryRepository() {
     async getTier(id) { const value = tiers.get(id); return value ? structuredClone(value) : null; },
     async listTiers(eventId) { return [...tiers.values()].filter((tier) => eventId === undefined || tier.eventId === eventId).map((value) => structuredClone(value)); },
     async updateTier(tier) { if (!tiers.has(tier.id)) return null; tiers.set(tier.id, structuredClone(tier)); return structuredClone(tier); },
+    async reserveTickets(tierId, quantity) {
+      const tier = tiers.get(tierId);
+      if (!tier || tier.sold + quantity > tier.capacity) return false;
+      tier.sold += quantity;
+      return true;
+    },
     async createBooking(booking) { bookings.set(booking.id, structuredClone(booking)); return structuredClone(booking); },
     async getBookingByReference(reference) { const value = [...bookings.values()].find((booking) => booking.reference === reference); return value ? structuredClone(value) : null; },
     async listBookings() { return [...bookings.values()].map((value) => structuredClone(value)); },

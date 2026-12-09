@@ -1,4 +1,4 @@
-import { bookTickets as bookDomainTickets, cancelBooking as cancelDomainBooking, createStore } from '../domain/inventory.js';
+import { cancelBooking as cancelDomainBooking, createBookingRecord, createStore } from '../domain/inventory.js';
 import { assertTransition } from '../domain/bookingStateMachine.js';
 import { DomainError } from '../domain/errors.js';
 
@@ -21,9 +21,10 @@ async function buildInventoryStore(repository) {
 export async function createBooking(repository, { tierId, quantity, userId }) {
   if (typeof userId !== 'string' || !userId.trim()) fail('x-user-id header is required', 'VALIDATION');
   const store = await buildInventoryStore(repository);
-  const booking = bookDomainTickets(store, tierId, { attendeeName: userId.trim(), quantity });
+  const booking = createBookingRecord(store, tierId, { attendeeName: userId.trim(), quantity });
   booking.userId = userId.trim();
-  await repository.updateTier(store.tiers.get(tierId));
+  const seatReserved = await repository.reserveTickets(tierId, quantity);
+  if (!seatReserved) fail('Not enough tickets remain', 'SOLD_OUT');
   return repository.createBooking(booking);
 }
 

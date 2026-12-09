@@ -149,7 +149,7 @@ function requireTier(store, tierId) {
   return tier;
 }
 
-export function bookTickets(store, tierId, details) {
+export function createBookingRecord(store, tierId, details) {
   requireStore(store);
   const tier = requireTier(store, tierId);
   if (!details || typeof details !== 'object' || Array.isArray(details)) fail('Booking details are required');
@@ -158,7 +158,6 @@ export function bookTickets(store, tierId, details) {
   if (quantity > 10) fail('A booking cannot exceed 10 tickets');
   const event = store.events.get(tier.eventId);
   if (!event || event.status !== 'PUBLISHED') fail('Tickets can only be booked for a published event', 'INVALID_STATE');
-  if (tier.capacity - tier.sold < quantity) fail('Not enough tickets remain', 'SOLD_OUT');
 
   let reference;
   do { reference = newReference(); } while (store.bookingsByReference.has(reference));
@@ -168,11 +167,18 @@ export function bookTickets(store, tierId, details) {
     status: 'PENDING', createdAt: new Date().toISOString(), cancelledAt: null,
   };
   if (!Number.isSafeInteger(booking.totalCents)) fail('Booking total exceeds the supported money range');
+  return booking;
+}
+
+export function bookTickets(store, tierId, details) {
+  const tier = requireTier(store, tierId);
+  const booking = createBookingRecord(store, tierId, details);
+  if (tier.capacity - tier.sold < booking.quantity) fail('Not enough tickets remain', 'SOLD_OUT');
 
   // Mutate only after all validation and calculations have succeeded.
-  tier.sold += quantity;
+  tier.sold += booking.quantity;
   store.bookings.set(booking.id, booking);
-  store.bookingsByReference.set(reference, booking);
+  store.bookingsByReference.set(booking.reference, booking);
   return booking;
 }
 
