@@ -1,4 +1,4 @@
-import { createBooking, getEvent, pay } from '../api.js';
+import { createBooking, getEvent, joinWaitlist, pay } from '../api.js';
 import { getUser } from '../session.js';
 import { el, formatEventDate, formatPrice } from '../ui.js';
 
@@ -20,11 +20,19 @@ function ticketPage(event) {
     const left = available(tier);
     const inputId = `tier-${index}`;
     const radio = el('input', { id: inputId, name: 'tierId', type: 'radio', value: tier.id, disabled: left < 1, checked: index === tiers.findIndex((item) => available(item) > 0) && left > 0 });
-    return el('div', { className: `tier-option${left < 1 ? ' tier-sold-out' : ''}` }, [
+    const contents = [
       radio,
       el('label', { htmlFor: inputId }, [el('span', { className: 'tier-name' }, tier.name), el('span', { className: 'tier-availability' }, left ? `${left} seats left` : 'Sold out')]),
       el('span', { className: 'tier-price' }, formatPrice(tier.priceCents)),
-    ]);
+    ];
+    if (left < 1) contents.push(el('button', { className: 'button button-secondary waitlist-button', type: 'button', onClick: async () => {
+      if (getUser()?.role !== 'attendee') { say('Sign in with an attendee account to join the waitlist.', true); return; }
+      try {
+        await joinWaitlist({ tierId: tier.id, quantity: 1 });
+        say(`You joined the waitlist for ${tier.name}.`);
+      } catch (error) { say(error.error?.message ?? 'Could not join the waitlist.', true); }
+    } }, 'Join waitlist'));
+    return el('div', { className: `tier-option${left < 1 ? ' tier-sold-out' : ''}` }, contents);
   });
   const form = el('form', { className: 'ticket-panel' }, [
     el('h2', {}, 'Choose tickets'),
@@ -65,7 +73,7 @@ function ticketPage(event) {
 }
 
 function showCheckout(event, tier, booking, quantity) {
-  const deadline = Date.now() + 10 * 60 * 1000;
+  const deadline = Date.now() + 15 * 60 * 1000;
   const countdown = el('p', { className: 'countdown', role: 'status' });
   function update() {
     const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));

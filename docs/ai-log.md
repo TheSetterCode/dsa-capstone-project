@@ -48,3 +48,9 @@
 - **Asked:** Add password-based signup/login, signed bearer tokens, role and ownership checks, and real browser pages for login, ticket history, and organizer event creation.
 - **Returned:** Added scrypt password hashing, HS256 token verification, auth routes and guards, repository user methods, SQLite user migration, organizer ownership checks, attendee-only booking access, and browser pages that call the API module.
 - **Review and changes:** Replaced the old `x-user-id` examples and API tests with bearer-token flows. Public signup is limited to attendee and organizer roles so an unauthenticated visitor cannot make a staff account. `npm test` passed all 52 tests, including the new signup/login, invalid and expired token, role authorization, and cross-user privacy tests.
+
+## Build 8
+
+- **Asked:** Add a controllable clock, refund rules, safe paid cancellation, timed FIFO waitlist offers, unpaid booking expiry, and matching browser controls.
+- **Returned:** Added the refund policy, clock, repository compare-and-set transactions, persisted waitlist entries and seat-holding offers, waitlist API routes, a directly testable maintenance job and a server interval, and refund/waitlist controls in the website.
+- **Review and changes:** Added tests for refund boundaries, repeated cancellation, FIFO order, offer expiry and pass-on, unpaid hold expiry, paid-booking maintenance safety, and SQLite's concurrent cancellation and seat-hold behavior. `npm test` passed all 65 tests after the final API and UI changes. The prompt did not specify durations, so the implementation uses a 15-minute unpaid hold and a 5-minute waitlist offer. The course brief mentions a debugging exercise, but its separate exercise file was not supplied.

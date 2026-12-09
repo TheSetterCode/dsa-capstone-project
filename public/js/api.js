@@ -40,6 +40,11 @@ export function pay(reference, paymentToken) {
 }
 export function listMyBookings() { return request('/api/bookings'); }
 export function getMyBooking(reference) { return request(`/api/bookings/${encodeURIComponent(reference)}`); }
+export function getRefundPreview(reference) { return request(`/api/bookings/${encodeURIComponent(reference)}/refund-preview`); }
+export function cancelBooking(reference) { return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, { method: 'POST', body: {} }); }
+export function joinWaitlist({ tierId, quantity = 1 }) { return request('/api/waitlist', { method: 'POST', body: { tierId, quantity } }); }
+export function listWaitlistOffers() { return request('/api/waitlist/offers'); }
+export function acceptWaitlistOffer(id) { return request(`/api/waitlist/${encodeURIComponent(id)}/accept`, { method: 'POST', body: {} }); }
 export function createEvent(details) { return request('/api/events', { method: 'POST', body: details }); }
 export function addTier(eventId, details) { return request(`/api/events/${encodeURIComponent(eventId)}/tiers`, { method: 'POST', body: details }); }
 export function publishEvent(eventId) { return request(`/api/events/${encodeURIComponent(eventId)}/publish`, { method: 'POST', body: {} }); }

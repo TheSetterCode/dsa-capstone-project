@@ -101,6 +101,41 @@ test('payment decline leaves booking pending and the owner can retry successfull
   assert.equal(retry.data.status, 'PAID');
 });
 
+test('HTTP cancellation preview, waitlist offer, and acceptance keep the offered seat reserved', async (t) => {
+  const base = await startServer(t);
+  const organizer = await signup(base, 'build8-host@example.com', 'organizer');
+  const firstAttendee = await signup(base, 'build8-first@example.com');
+  const waitingAttendee = await signup(base, 'build8-waiter@example.com');
+  const created = await request(base, '/api/events', { method: 'POST', token: organizer.token, body: {
+    title: 'Build 8 Test', city: 'Lagos', venue: 'Test Hall', date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+  } });
+  const tier = await request(base, `/api/events/${created.data.id}/tiers`, { method: 'POST', token: organizer.token, body: { name: 'Two seats', priceCents: 1000, capacity: 2 } });
+  await request(base, `/api/events/${created.data.id}/publish`, { method: 'POST', token: organizer.token });
+  const booking = await request(base, '/api/bookings', { method: 'POST', token: firstAttendee.token, body: { tierId: tier.data.id, quantity: 1 } });
+
+  const notSoldOut = await request(base, '/api/waitlist', { method: 'POST', token: waitingAttendee.token, body: { tierId: tier.data.id, quantity: 1 } });
+  assert.equal(notSoldOut.response.status, 409);
+  assert.equal(notSoldOut.data.error.code, 'NOT_SOLD_OUT');
+  await request(base, '/api/bookings', { method: 'POST', token: firstAttendee.token, body: { tierId: tier.data.id, quantity: 1 } });
+
+  const paid = await request(base, `/api/bookings/${booking.data.reference}/pay`, { method: 'POST', token: firstAttendee.token, body: { paymentToken: 'tok_success' } });
+  assert.equal(paid.response.status, 200);
+  const preview = await request(base, `/api/bookings/${booking.data.reference}/refund-preview`, { token: firstAttendee.token });
+  assert.equal(preview.data.amountCents, 1000);
+  const joined = await request(base, '/api/waitlist', { method: 'POST', token: waitingAttendee.token, body: { tierId: tier.data.id, quantity: 1 } });
+  assert.equal(joined.response.status, 201);
+  const cancelled = await request(base, `/api/bookings/${booking.data.reference}/cancel`, { method: 'POST', token: firstAttendee.token, body: {} });
+  assert.equal(cancelled.response.status, 200);
+  assert.equal(cancelled.data.status, 'REFUNDED');
+  const offers = await request(base, '/api/waitlist/offers', { token: waitingAttendee.token });
+  assert.equal(offers.data.offers[0].id, joined.data.id);
+  const accepted = await request(base, `/api/waitlist/${joined.data.id}/accept`, { method: 'POST', token: waitingAttendee.token, body: {} });
+  assert.equal(accepted.response.status, 201);
+  assert.equal(accepted.data.status, 'PENDING');
+  const events = await request(base, '/api/events');
+  assert.equal(events.data.events[0].availableTickets, 0);
+});
+
 test('API errors have one shape and malformed JSON returns 400', async (t) => {
   const base = await startServer(t);
   const missing = await request(base, '/api/not-found');

@@ -100,3 +100,26 @@ curl -i http://localhost:3000/api/bookings -H "Authorization: Bearer $ATTENDEE_T
 curl -i -X POST "http://localhost:3000/api/bookings/$BOOKING_REFERENCE/cancel" \
   -H "Authorization: Bearer $ATTENDEE_TOKEN"
 ```
+
+For a paid booking, ask for its refund amount first, then confirm cancellation:
+
+```sh
+curl -i "http://localhost:3000/api/bookings/$BOOKING_REFERENCE/refund-preview" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+curl -i -X POST "http://localhost:3000/api/bookings/$BOOKING_REFERENCE/cancel" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+Join a waitlist after a ticket tier sells out, list your live offers, and accept an offer before its deadline:
+
+```sh
+curl -i -X POST http://localhost:3000/api/waitlist \
+  -H 'content-type: application/json' -H "Authorization: Bearer $ATTENDEE_TOKEN" \
+  -d '{"tierId":"'"$TIER_ID"'","quantity":1}'
+curl -i http://localhost:3000/api/waitlist/offers \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+curl -i -X POST "http://localhost:3000/api/waitlist/$OFFER_ID/accept" \
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+Accepting an offer creates a pending booking; its seats remain reserved and it can be paid using the normal payment endpoint.

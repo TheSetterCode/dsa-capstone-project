@@ -8,7 +8,10 @@ import { createMemoryRepository } from '../repositories/memory.js';
 import { createSQLiteRepository } from '../repositories/sqlite.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
 import { addEventTier, createEvent, publishEvent, searchPublishedEvents, unpublishEvent } from '../services/eventService.js';
-import { cancelPendingBooking, createBooking, getBookingForUser, listBookingsForUser, payForBooking } from '../services/bookingService.js';
+import { cancelPendingBooking, createBooking, getBookingForUser, getRefundPreview, listBookingsForUser, payForBooking, DEFAULT_BOOKING_HOLD_MS } from '../services/bookingService.js';
+import { acceptWaitlistOffer, joinWaitlist, listOffersForUser } from '../services/waitlistService.js';
+import { DEFAULT_OFFER_DURATION_MS } from '../services/seatService.js';
+import { systemClock } from '../lib/clock.js';
 import { createAuthService } from '../services/authService.js';
 import { requireRole, requireUser } from './guards.js';
 import { registerAuthRoutes } from '../routes/auth.js';
@@ -61,7 +64,11 @@ export function createApp(options = {}) {
   return createApiServer({ repository: createSQLiteRepository(), ...options });
 }
 
-export function createApiServer({ repository = createMemoryRepository(), paymentGateway = createMockPaymentGateway() } = {}) {
+export function createApiServer({
+  repository = createMemoryRepository(), paymentGateway = createMockPaymentGateway(),
+  clock = systemClock, holdDurationMs = DEFAULT_BOOKING_HOLD_MS,
+  offerDurationMs = DEFAULT_OFFER_DURATION_MS,
+} = {}) {
   const router = createRouter();
   const authService = createAuthService(repository);
   registerAuthRoutes(router, authService);
@@ -124,13 +131,33 @@ export function createApiServer({ repository = createMemoryRepository(), payment
     if (!['tok_success', 'tok_declined'].includes(request.body?.paymentToken)) {
       throw new DomainError('A valid mock payment token is required', 'VALIDATION');
     }
-    const booking = await payForBooking(repository, paymentGateway, params.reference, user.id, { decline: request.body?.paymentToken === 'tok_declined' });
+    const booking = await payForBooking(repository, paymentGateway, params.reference, user.id, {
+      decline: request.body?.paymentToken === 'tok_declined', clock, holdDurationMs, offerDurationMs,
+    });
     return { status: 200, body: booking };
   });
   router.add('POST', '/api/bookings/:reference/cancel', async ({ request, params }) => {
     const user = requireRole(await requireUser(request, authService), 'attendee');
-    const booking = await cancelPendingBooking(repository, params.reference, user.id);
+    const booking = await cancelPendingBooking(repository, params.reference, user.id, { paymentGateway, clock, offerDurationMs });
     return { status: 200, body: booking };
+  });
+  router.add('GET', '/api/bookings/:reference/refund-preview', async ({ request, params }) => {
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    return { status: 200, body: await getRefundPreview(repository, params.reference, user.id, { clock }) };
+  });
+  router.add('POST', '/api/waitlist', async ({ request }) => {
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    const entry = await joinWaitlist(repository, { ...request.body, userId: user.id }, { clock });
+    return { status: 201, body: entry };
+  });
+  router.add('GET', '/api/waitlist/offers', async ({ request }) => {
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    return { status: 200, body: { offers: await listOffersForUser(repository, user.id) } };
+  });
+  router.add('POST', '/api/waitlist/:id/accept', async ({ request, params }) => {
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    const booking = await acceptWaitlistOffer(repository, params.id, user.id, { clock, offerDurationMs });
+    return { status: 201, body: booking };
   });
 
   return createServer(async (request, response) => {
@@ -159,8 +186,8 @@ export function createApiServer({ repository = createMemoryRepository(), payment
           : error.code === 'FORBIDDEN' ? 403
         : error.code === 'NOT_FOUND' ? 404
           : error.code === 'UNAUTHENTICATED' || error.code === 'INVALID_CREDENTIALS' ? 401
-            : error.code === 'EMAIL_TAKEN' ? 409
-              : error.code === 'INVALID_TRANSITION' || error.code === 'INVALID_STATE' ? 409
+              : error.code === 'EMAIL_TAKEN' ? 409
+              : ['INVALID_TRANSITION', 'INVALID_STATE', 'EVENT_STARTED', 'BOOKING_EXPIRED', 'OFFER_EXPIRED', 'NOT_SOLD_OUT', 'ALREADY_ON_WAITLIST', 'REFUND_DECLINED'].includes(error.code) ? 409
                 : error.code === 'PAYMENT_DECLINED' ? 402 : 500;
       const code = error instanceof DomainError ? error.code : 'INTERNAL_ERROR';
       const message = error instanceof DomainError ? error.message : 'Internal server error';
