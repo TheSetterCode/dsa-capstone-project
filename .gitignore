@@ -1,2 +1,4 @@
 docs/*-explained.md
 data/
+.env
+.env.*

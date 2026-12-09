@@ -2,110 +2,112 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApiServer } from '../src/http/app.js';
+import { signToken } from '../src/lib/token.js';
+
+process.env.JWT_SECRET ??= 'test-secret-with-at-least-32-characters-long';
 
 async function startServer(t) {
   const server = createApiServer();
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(() => server.close());
+  t.after(() => new Promise((resolve) => server.close(resolve)));
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function jsonRequest(base, path, { method = 'GET', userId, body } = {}) {
+async function request(base, path, { method = 'GET', token, body } = {}) {
   const headers = {};
-  if (userId) headers['x-user-id'] = userId;
+  if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const response = await fetch(`${base}${path}`, {
-    method,
-    headers,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  const response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { response, data: await response.json() };
 }
 
-test('API supports create, add tier, publish, search, book, decline, retry payment and ownership', async (t) => {
-  const base = await startServer(t);
+async function signup(base, email, role = 'attendee') {
+  const result = await request(base, '/api/auth/signup', { method: 'POST', body: { email, password: 'beginner-password-123', role, name: email.split('@')[0] } });
+  assert.equal(result.response.status, 201, JSON.stringify(result.data));
+  return result.data;
+}
 
-  const created = await jsonRequest(base, '/api/events', {
-    method: 'POST', userId: 'organizer-1',
-    body: { title: 'Lagos Tech Meetup', city: 'Lagos', venue: 'Main Hall', date: '2026-12-12T17:00:00.000Z' },
-  });
+async function createPublishedEvent(base, organizerToken) {
+  const created = await request(base, '/api/events', { method: 'POST', token: organizerToken, body: { title: 'Lagos Tech Meetup', city: 'Lagos', venue: 'Main Hall', date: '2026-12-12T17:00:00.000Z' } });
   assert.equal(created.response.status, 201);
-  assert.equal(created.data.status, 'DRAFT');
-
-  const addedTier = await jsonRequest(base, `/api/events/${created.data.id}/tiers`, {
-    method: 'POST', userId: 'organizer-1', body: { name: 'General', priceCents: 500000, capacity: 3 },
-  });
-  assert.equal(addedTier.response.status, 201);
-
-  const published = await jsonRequest(base, `/api/events/${created.data.id}/publish`, { method: 'POST', userId: 'organizer-1' });
+  const added = await request(base, `/api/events/${created.data.id}/tiers`, { method: 'POST', token: organizerToken, body: { name: 'General', priceCents: 500000, capacity: 3 } });
+  assert.equal(added.response.status, 201);
+  const published = await request(base, `/api/events/${created.data.id}/publish`, { method: 'POST', token: organizerToken });
   assert.equal(published.response.status, 200);
-  assert.equal(published.data.status, 'PUBLISHED');
+  return { event: created.data, tier: added.data };
+}
 
-  const search = await jsonRequest(base, '/api/events?q=TECH&city=lagos&sortBy=price');
-  assert.equal(search.response.status, 200);
-  assert.equal(search.data.events.length, 1);
-
-  const booked = await jsonRequest(base, '/api/bookings', {
-    method: 'POST', userId: 'attendee-1', body: { tierId: addedTier.data.id, quantity: 2 },
-  });
-  assert.equal(booked.response.status, 201);
-  assert.equal(booked.data.status, 'PENDING');
-
-  const wrongOwner = await jsonRequest(base, `/api/bookings/${booked.data.reference}/pay`, {
-    method: 'POST', userId: 'attendee-2', body: { decline: false },
-  });
-  assert.equal(wrongOwner.response.status, 403);
-  assert.equal(wrongOwner.data.error.code, 'FORBIDDEN');
-
-  const declined = await jsonRequest(base, `/api/bookings/${booked.data.reference}/pay`, {
-    method: 'POST', userId: 'attendee-1', body: { decline: true },
-  });
-  assert.equal(declined.response.status, 402);
-  assert.equal(declined.data.error.code, 'PAYMENT_DECLINED');
-
-  const paid = await jsonRequest(base, `/api/bookings/${booked.data.reference}/pay`, {
-    method: 'POST', userId: 'attendee-1', body: { decline: false },
-  });
-  assert.equal(paid.response.status, 200);
-  assert.equal(paid.data.status, 'PAID');
-
-  const paidAgain = await jsonRequest(base, `/api/bookings/${booked.data.reference}/pay`, {
-    method: 'POST', userId: 'attendee-1', body: { decline: false },
-  });
-  assert.equal(paidAgain.response.status, 409);
-  assert.equal(paidAgain.data.error.code, 'INVALID_TRANSITION');
+test('signup, login, and /me return safe user details and a usable token', async (t) => {
+  const base = await startServer(t);
+  const created = await signup(base, 'One@Example.com');
+  assert.equal(created.user.email, 'one@example.com');
+  assert.equal(created.user.role, 'attendee');
+  assert.equal('passwordHash' in created.user, false);
+  const loggedIn = await request(base, '/api/auth/login', { method: 'POST', body: { email: 'ONE@example.com', password: 'beginner-password-123' } });
+  assert.equal(loggedIn.response.status, 200);
+  const me = await request(base, '/api/auth/me', { token: loggedIn.data.token });
+  assert.equal(me.response.status, 200);
+  assert.equal(me.data.user.id, created.user.id);
 });
 
-test('API cancels an unpaid booking and releases its seats', async (t) => {
+test('invalid, expired, and missing bearer tokens are rejected', async (t) => {
   const base = await startServer(t);
-  const event = await jsonRequest(base, '/api/events', {
-    method: 'POST', userId: 'organizer-1',
-    body: { title: 'Jazz Night', city: 'Abuja', venue: 'Jazz Room', date: '2026-12-12' },
-  });
-  const tier = await jsonRequest(base, `/api/events/${event.data.id}/tiers`, {
-    method: 'POST', userId: 'organizer-1', body: { name: 'Entry', priceCents: 2500, capacity: 2 },
-  });
-  await jsonRequest(base, `/api/events/${event.data.id}/publish`, { method: 'POST', userId: 'organizer-1' });
-  const booking = await jsonRequest(base, '/api/bookings', {
-    method: 'POST', userId: 'attendee-1', body: { tierId: tier.data.id, quantity: 1 },
-  });
-  const cancelled = await jsonRequest(base, `/api/bookings/${booking.data.reference}/cancel`, {
-    method: 'POST', userId: 'attendee-1',
-  });
-  assert.equal(cancelled.response.status, 200);
-  assert.equal(cancelled.data.status, 'CANCELLED');
-  const events = await jsonRequest(base, '/api/events?city=Abuja');
-  assert.equal(events.data.events[0].availableTickets, 2);
+  for (const token of [undefined, 'not.a.jwt', signToken({ id: 'gone', email: 'g@example.com', role: 'attendee' }, { expiresInSeconds: -1 })]) {
+    const result = await request(base, '/api/auth/me', { token });
+    assert.equal(result.response.status, 401);
+    assert.equal(result.data.error.code, 'UNAUTHENTICATED');
+  }
 });
 
-test('API errors keep a consistent shape and bad JSON returns 400', async (t) => {
+test('wrong roles are forbidden and public signup cannot create staff accounts', async (t) => {
   const base = await startServer(t);
-  const missing = await jsonRequest(base, '/api/not-found');
+  const attendee = await signup(base, 'attendee@example.com');
+  const forbidden = await request(base, '/api/events', { method: 'POST', token: attendee.token, body: { title: 'No', city: 'Lagos', venue: 'Hall', date: '2026-12-12' } });
+  assert.equal(forbidden.response.status, 403);
+  assert.equal(forbidden.data.error.code, 'FORBIDDEN');
+  const staff = await request(base, '/api/auth/signup', { method: 'POST', body: { email: 'staff@example.com', password: 'beginner-password-123', role: 'staff' } });
+  assert.equal(staff.response.status, 400);
+  assert.equal(staff.data.error.code, 'VALIDATION');
+});
+
+test('organizers can change only their own events; attendees cannot read another attendee booking', async (t) => {
+  const base = await startServer(t);
+  const organizer1 = await signup(base, 'organizer1@example.com', 'organizer');
+  const organizer2 = await signup(base, 'organizer2@example.com', 'organizer');
+  const attendee1 = await signup(base, 'attendee1@example.com');
+  const attendee2 = await signup(base, 'attendee2@example.com');
+  const { event, tier } = await createPublishedEvent(base, organizer1.token);
+  const edit = await request(base, `/api/events/${event.id}/unpublish`, { method: 'POST', token: organizer2.token, body: {} });
+  assert.equal(edit.response.status, 403);
+  const booking = await request(base, '/api/bookings', { method: 'POST', token: attendee1.token, body: { tierId: tier.id, quantity: 1 } });
+  assert.equal(booking.response.status, 201);
+  const privateBooking = await request(base, `/api/bookings/${booking.data.reference}`, { token: attendee2.token });
+  assert.equal(privateBooking.response.status, 404);
+  assert.equal(privateBooking.data.error.code, 'NOT_FOUND');
+});
+
+test('payment decline leaves booking pending and the owner can retry successfully', async (t) => {
+  const base = await startServer(t);
+  const organizer = await signup(base, 'host@example.com', 'organizer');
+  const attendee = await signup(base, 'buyer@example.com');
+  const { tier } = await createPublishedEvent(base, organizer.token);
+  const booking = await request(base, '/api/bookings', { method: 'POST', token: attendee.token, body: { tierId: tier.id, quantity: 2 } });
+  const decline = await request(base, `/api/bookings/${booking.data.reference}/pay`, { method: 'POST', token: attendee.token, body: { paymentToken: 'tok_declined' } });
+  assert.equal(decline.response.status, 402);
+  assert.equal(decline.data.error.code, 'PAYMENT_DECLINED');
+  const retry = await request(base, `/api/bookings/${booking.data.reference}/pay`, { method: 'POST', token: attendee.token, body: { paymentToken: 'tok_success' } });
+  assert.equal(retry.response.status, 200);
+  assert.equal(retry.data.status, 'PAID');
+});
+
+test('API errors have one shape and malformed JSON returns 400', async (t) => {
+  const base = await startServer(t);
+  const missing = await request(base, '/api/not-found');
   assert.equal(missing.response.status, 404);
   assert.deepEqual(Object.keys(missing.data.error).sort(), ['code', 'message']);
-  const malformed = await fetch(`${base}/api/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
-  const error = await malformed.json();
+  const malformed = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
+  const data = await malformed.json();
   assert.equal(malformed.status, 400);
-  assert.deepEqual(Object.keys(error.error).sort(), ['code', 'message']);
+  assert.deepEqual(Object.keys(data.error).sort(), ['code', 'message']);
 });

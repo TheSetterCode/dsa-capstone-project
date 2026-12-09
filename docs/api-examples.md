@@ -1,65 +1,102 @@
-# Build 4 API examples
+# Ticketly API examples
 
-Start the server with `npm start`. These examples use `curl` from a Bash-like terminal. The `x-user-id` header temporarily identifies the caller until login is added in Build 7.
+Start the server after choosing a private JWT secret of at least 32 characters. In PowerShell:
 
-## 1. Create an event
+```powershell
+$env:JWT_SECRET = "replace-this-with-your-own-long-random-secret-value"
+npm start
+```
+
+These examples use `curl` in a Bash-like terminal. First create accounts and copy the returned tokens and IDs into `ORGANIZER_TOKEN`, `ATTENDEE_TOKEN`, `EVENT_ID`, `TIER_ID`, and `BOOKING_REFERENCE` as each step directs.
+
+## 1. Create an organizer account
+
+```sh
+curl -i -X POST http://localhost:3000/api/auth/signup \
+  -H 'content-type: application/json' \
+  -d '{"name":"Event Host","email":"host@example.com","password":"change-this-password","role":"organizer"}'
+```
+
+Copy `token` from the response into `ORGANIZER_TOKEN`.
+
+## 2. Create an attendee account
+
+```sh
+curl -i -X POST http://localhost:3000/api/auth/signup \
+  -H 'content-type: application/json' \
+  -d '{"name":"Ticket Buyer","email":"buyer@example.com","password":"change-this-password","role":"attendee"}'
+```
+
+Copy its `token` into `ATTENDEE_TOKEN`.
+
+## 3. Check the signed-in account
+
+```sh
+curl -i http://localhost:3000/api/auth/me -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+## 4. Create an event
 
 ```sh
 curl -i -X POST http://localhost:3000/api/events \
-  -H 'content-type: application/json' -H 'x-user-id: organizer-1' \
+  -H 'content-type: application/json' -H "Authorization: Bearer $ORGANIZER_TOKEN" \
   -d '{"title":"Lagos Tech Meetup","city":"Lagos","venue":"Main Hall","date":"2026-12-12T17:00:00.000Z"}'
 ```
 
-Copy the returned event `id` into `EVENT_ID` below.
+Copy the returned event `id` into `EVENT_ID`.
 
-## 2. Add a ticket tier
+## 5. Add a ticket tier
 
 ```sh
 curl -i -X POST "http://localhost:3000/api/events/$EVENT_ID/tiers" \
-  -H 'content-type: application/json' -H 'x-user-id: organizer-1' \
+  -H 'content-type: application/json' -H "Authorization: Bearer $ORGANIZER_TOKEN" \
   -d '{"name":"General","priceCents":500000,"capacity":100}'
 ```
 
 Copy the returned tier `id` into `TIER_ID`.
 
-## 3. Publish the event
+## 6. Publish the event
 
 ```sh
 curl -i -X POST "http://localhost:3000/api/events/$EVENT_ID/publish" \
-  -H 'x-user-id: organizer-1'
+  -H "Authorization: Bearer $ORGANIZER_TOKEN"
 ```
 
-## 4. Search events
+## 7. Search events
 
 ```sh
 curl -i 'http://localhost:3000/api/events?q=tech&city=lagos&sortBy=price&maxPriceCents=600000'
 ```
 
-## 5. Create a booking
+## 8. Book tickets
 
 ```sh
 curl -i -X POST http://localhost:3000/api/bookings \
-  -H 'content-type: application/json' -H 'x-user-id: attendee-1' \
+  -H 'content-type: application/json' -H "Authorization: Bearer $ATTENDEE_TOKEN" \
   -d '{"tierId":"'"$TIER_ID"'","quantity":2}'
 ```
 
 Copy the returned booking `reference` into `BOOKING_REFERENCE`.
 
-## 6. Pay for the booking
+## 9. Pay for the booking
 
 ```sh
 curl -i -X POST "http://localhost:3000/api/bookings/$BOOKING_REFERENCE/pay" \
-  -H 'content-type: application/json' -H 'x-user-id: attendee-1' \
-  -d '{"decline":false}'
+  -H 'content-type: application/json' -H "Authorization: Bearer $ATTENDEE_TOKEN" \
+  -d '{"paymentToken":"tok_success"}'
 ```
 
-To simulate a decline, set `decline` to `true`. No card number is sent to or handled by the mock gateway.
+Use `tok_declined` to simulate a declined payment. No card number is sent to or handled by the mock gateway.
 
-## 7. Cancel an unpaid booking
+## 10. View your bookings
 
-Create another booking, then cancel its reference before paying:
+```sh
+curl -i http://localhost:3000/api/bookings -H "Authorization: Bearer $ATTENDEE_TOKEN"
+```
+
+## 11. Cancel an unpaid booking
 
 ```sh
 curl -i -X POST "http://localhost:3000/api/bookings/$BOOKING_REFERENCE/cancel" \
-  -H 'x-user-id: attendee-1'
+  -H "Authorization: Bearer $ATTENDEE_TOKEN"
 ```

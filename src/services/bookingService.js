@@ -19,7 +19,7 @@ async function buildInventoryStore(repository) {
 }
 
 export async function createBooking(repository, { tierId, quantity, userId }) {
-  if (typeof userId !== 'string' || !userId.trim()) fail('x-user-id header is required', 'VALIDATION');
+  if (typeof userId !== 'string' || !userId.trim()) fail('An authenticated user is required', 'UNAUTHENTICATED');
   const store = await buildInventoryStore(repository);
   const booking = createBookingRecord(store, tierId, { attendeeName: userId.trim(), quantity });
   booking.userId = userId.trim();
@@ -31,7 +31,7 @@ export async function createBooking(repository, { tierId, quantity, userId }) {
 export async function payForBooking(repository, paymentGateway, reference, userId, { decline = false } = {}) {
   const booking = await repository.getBookingByReference(reference);
   if (!booking) fail('Booking was not found', 'NOT_FOUND');
-  if (booking.userId !== userId) fail('Only the person who made this booking can pay for it', 'FORBIDDEN');
+  if (booking.userId !== userId) fail('Booking was not found', 'NOT_FOUND');
   assertTransition(booking.status.toLowerCase(), 'paid');
   const result = await paymentGateway.charge({ decline });
   if (!result.success) fail('Mock payment was declined', 'PAYMENT_DECLINED');
@@ -43,7 +43,7 @@ export async function payForBooking(repository, paymentGateway, reference, userI
 export async function cancelPendingBooking(repository, reference, userId) {
   const booking = await repository.getBookingByReference(reference);
   if (!booking) fail('Booking was not found', 'NOT_FOUND');
-  if (booking.userId !== userId) fail('Only the person who made this booking can cancel it', 'FORBIDDEN');
+  if (booking.userId !== userId) fail('Booking was not found', 'NOT_FOUND');
   assertTransition(booking.status.toLowerCase(), 'cancelled');
   const store = await buildInventoryStore(repository);
   cancelDomainBooking(store, booking.id);
@@ -52,4 +52,14 @@ export async function cancelPendingBooking(repository, reference, userId) {
   booking.status = cancelled.status;
   booking.cancelledAt = cancelled.cancelledAt;
   return repository.updateBooking(booking);
+}
+
+export async function getBookingForUser(repository, reference, userId) {
+  const booking = await repository.getBookingByReference(reference);
+  if (!booking || booking.userId !== userId) fail('Booking was not found', 'NOT_FOUND');
+  return booking;
+}
+
+export async function listBookingsForUser(repository, userId) {
+  return repository.listBookings(userId);
 }

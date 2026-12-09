@@ -7,8 +7,11 @@ import { DomainError } from '../domain/errors.js';
 import { createMemoryRepository } from '../repositories/memory.js';
 import { createSQLiteRepository } from '../repositories/sqlite.js';
 import { createMockPaymentGateway } from '../lib/mockPaymentGateway.js';
-import { addEventTier, createEvent, publishEvent, searchPublishedEvents } from '../services/eventService.js';
-import { cancelPendingBooking, createBooking, payForBooking } from '../services/bookingService.js';
+import { addEventTier, createEvent, publishEvent, searchPublishedEvents, unpublishEvent } from '../services/eventService.js';
+import { cancelPendingBooking, createBooking, getBookingForUser, listBookingsForUser, payForBooking } from '../services/bookingService.js';
+import { createAuthService } from '../services/authService.js';
+import { requireRole, requireUser } from './guards.js';
+import { registerAuthRoutes } from '../routes/auth.js';
 
 const publicDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public');
 const mimeTypes = new Map([
@@ -54,27 +57,33 @@ async function serveStatic(pathname, response) {
   return true;
 }
 
-export function createApp() {
-  return createApiServer({ repository: createSQLiteRepository() });
+export function createApp(options = {}) {
+  return createApiServer({ repository: createSQLiteRepository(), ...options });
 }
 
 export function createApiServer({ repository = createMemoryRepository(), paymentGateway = createMockPaymentGateway() } = {}) {
   const router = createRouter();
+  const authService = createAuthService(repository);
+  registerAuthRoutes(router, authService);
   router.add('GET', '/health', () => ({ status: 200, body: { status: 'ok' } }));
   router.add('POST', '/api/events', async ({ request }) => {
-    const userId = request.headers['x-user-id'];
-    if (!userId) throw new DomainError('x-user-id header is required', 'VALIDATION');
-    const event = await createEvent(repository, request.body, userId);
+    const user = requireRole(await requireUser(request, authService), 'organizer');
+    const event = await createEvent(repository, request.body, user.id);
     return { status: 201, body: event };
   });
   router.add('POST', '/api/events/:id/tiers', async ({ request, params }) => {
-    if (!request.headers['x-user-id']) throw new DomainError('x-user-id header is required', 'VALIDATION');
-    const tier = await addEventTier(repository, params.id, request.body);
+    const user = requireRole(await requireUser(request, authService), 'organizer');
+    const tier = await addEventTier(repository, params.id, request.body, user.id);
     return { status: 201, body: tier };
   });
   router.add('POST', '/api/events/:id/publish', async ({ request, params }) => {
-    if (!request.headers['x-user-id']) throw new DomainError('x-user-id header is required', 'VALIDATION');
-    const event = await publishEvent(repository, params.id);
+    const user = requireRole(await requireUser(request, authService), 'organizer');
+    const event = await publishEvent(repository, params.id, user.id);
+    return { status: 200, body: event };
+  });
+  router.add('POST', '/api/events/:id/unpublish', async ({ request, params }) => {
+    const user = requireRole(await requireUser(request, authService), 'organizer');
+    const event = await unpublishEvent(repository, params.id, user.id);
     return { status: 200, body: event };
   });
   router.add('GET', '/api/events', async ({ request }) => {
@@ -89,20 +98,38 @@ export function createApiServer({ repository = createMemoryRepository(), payment
     const events = await searchPublishedEvents(repository, criteria, params.get('sortBy') ?? 'date');
     return { status: 200, body: { events } };
   });
+  router.add('GET', '/api/events/:id', async ({ params }) => {
+    const events = await searchPublishedEvents(repository, { q: undefined }, 'date');
+    const event = events.find((item) => item.id === params.id);
+    if (!event) throw new DomainError('Event was not found', 'NOT_FOUND');
+    return { status: 200, body: event };
+  });
   router.add('POST', '/api/bookings', async ({ request }) => {
-    const booking = await createBooking(repository, { ...request.body, userId: request.headers['x-user-id'] });
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    const booking = await createBooking(repository, { ...request.body, userId: user.id });
     return { status: 201, body: booking };
   });
+  router.add('GET', '/api/bookings', async ({ request }) => {
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    const bookings = await listBookingsForUser(repository, user.id);
+    return { status: 200, body: { bookings } };
+  });
+  router.add('GET', '/api/bookings/:reference', async ({ request, params }) => {
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    const booking = await getBookingForUser(repository, params.reference, user.id);
+    return { status: 200, body: booking };
+  });
   router.add('POST', '/api/bookings/:reference/pay', async ({ request, params }) => {
-    const userId = request.headers['x-user-id'];
-    if (!userId) throw new DomainError('x-user-id header is required', 'VALIDATION');
-    const booking = await payForBooking(repository, paymentGateway, params.reference, userId, { decline: request.body?.decline === true });
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    if (!['tok_success', 'tok_declined'].includes(request.body?.paymentToken)) {
+      throw new DomainError('A valid mock payment token is required', 'VALIDATION');
+    }
+    const booking = await payForBooking(repository, paymentGateway, params.reference, user.id, { decline: request.body?.paymentToken === 'tok_declined' });
     return { status: 200, body: booking };
   });
   router.add('POST', '/api/bookings/:reference/cancel', async ({ request, params }) => {
-    const userId = request.headers['x-user-id'];
-    if (!userId) throw new DomainError('x-user-id header is required', 'VALIDATION');
-    const booking = await cancelPendingBooking(repository, params.reference, userId);
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    const booking = await cancelPendingBooking(repository, params.reference, user.id);
     return { status: 200, body: booking };
   });
 
@@ -130,7 +157,9 @@ export function createApiServer({ repository = createMemoryRepository(), payment
       const status = error.code === 'BAD_JSON' || error.code === 'VALIDATION' ? 400
         : error.code === 'PAYLOAD_TOO_LARGE' ? 413
           : error.code === 'FORBIDDEN' ? 403
-            : error.code === 'NOT_FOUND' ? 404
+        : error.code === 'NOT_FOUND' ? 404
+          : error.code === 'UNAUTHENTICATED' || error.code === 'INVALID_CREDENTIALS' ? 401
+            : error.code === 'EMAIL_TAKEN' ? 409
               : error.code === 'INVALID_TRANSITION' || error.code === 'INVALID_STATE' ? 409
                 : error.code === 'PAYMENT_DECLINED' ? 402 : 500;
       const code = error instanceof DomainError ? error.code : 'INTERNAL_ERROR';

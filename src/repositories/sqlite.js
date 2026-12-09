@@ -29,20 +29,25 @@ function bookingFromRow(row) {
 
 export function createSQLiteRepository(database = getDatabase()) {
   const ensureUser = database.prepare(`
-    INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)
+    INSERT INTO users (id, name, email, created_at, role) VALUES (?, ?, ?, ?, 'attendee')
     ON CONFLICT(id) DO NOTHING
   `);
 
   return {
     async createUser(user) {
-      database.prepare('INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)')
-        .run(user.id, user.name, user.email, user.createdAt ?? new Date().toISOString());
-      return user;
+      database.prepare('INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(user.id, user.name, user.email, user.passwordHash, user.role, user.createdAt ?? new Date().toISOString());
+      return { id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt };
     },
     async getUser(id) {
-      return database.prepare('SELECT id, name, email, created_at FROM users WHERE id = ?').get(id) ?? null;
+      const row = database.prepare('SELECT id, name, email, password_hash, role, created_at FROM users WHERE id = ?').get(id);
+      return row ? { id: row.id, name: row.name, email: row.email, passwordHash: row.password_hash, role: row.role, createdAt: row.created_at } : null;
     },
-    async listUsers() { return database.prepare('SELECT id, name, email, created_at FROM users').all(); },
+    async getUserByEmail(email) {
+      const row = database.prepare('SELECT id, name, email, password_hash, role, created_at FROM users WHERE email = ?').get(email);
+      return row ? { id: row.id, name: row.name, email: row.email, passwordHash: row.password_hash, role: row.role, createdAt: row.created_at } : null;
+    },
+    async listUsers() { return database.prepare('SELECT id, name, email, role, created_at FROM users').all(); },
     async createEvent(event) {
       const userId = event.organizerUserId ?? 'seed-organizer';
       ensureUser.run(userId, userId, `${userId}@local.test`, new Date().toISOString());
@@ -97,7 +102,12 @@ export function createSQLiteRepository(database = getDatabase()) {
     async getBookingByReference(reference) {
       return bookingFromRow(database.prepare('SELECT * FROM bookings WHERE reference = ?').get(reference));
     },
-    async listBookings() { return database.prepare('SELECT * FROM bookings').all().map(bookingFromRow); },
+    async listBookings(userId) {
+      const rows = userId === undefined
+        ? database.prepare('SELECT * FROM bookings').all()
+        : database.prepare('SELECT * FROM bookings WHERE user_id = ?').all(userId);
+      return rows.map(bookingFromRow);
+    },
     async updateBooking(booking) {
       const result = database.prepare(`
         UPDATE bookings SET status = ?, paid_at = ?, cancelled_at = ? WHERE id = ?

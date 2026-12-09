@@ -31,6 +31,9 @@ button, a, input, select { -webkit-tap-highlight-color: transparent; }
 .header-note, .back-link { color: var(--muted); font-size: 13px; }
 .back-link { text-decoration: none; font-weight: 600; }
 .back-link:hover { color: var(--green); }
+.main-nav { display: flex; align-items: center; gap: 18px; font-size: 12px; font-weight: 700; }
+.main-nav a { text-decoration: none; color: var(--muted); }
+.main-nav a:hover { color: var(--green); }
 .page-shell { width: min(1180px, 90vw); margin: 0 auto; }
 .hero { position: relative; padding: 68px 0 55px; }
 .eyebrow { margin: 0 0 13px; color: var(--green); font-size: 10px; letter-spacing: 1.7px; font-weight: 700; }
@@ -131,6 +134,17 @@ h1, h2, h3, p { margin-top: 0; }
 .confirmation-card .button { margin-top: 5px; }
 .success-mark { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; color: var(--green); background: var(--mint); font-size: 25px; }
 .confirmation-card .eyebrow { margin-top: 20px; }
+.form-card { width: min(560px, 100%); margin: 55px auto; padding: 30px; border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.form-card h1, .events-section > h1 { font: 800 clamp(30px, 4vw, 44px)/1.1 'Manrope', sans-serif; letter-spacing: -1.6px; }
+.stack-form { display: grid; gap: 10px; }
+.stack-form label { margin-top: 5px; color: #44544b; font-size: 12px; font-weight: 700; }
+.stack-form input, .stack-form select, .stack-form textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); }
+.text-button { border: 0; padding: 0; background: none; color: var(--green); text-decoration: underline; cursor: pointer; font: inherit; }
+.stack-list { display: grid; gap: 14px; }
+.booking-card { padding: 20px; border: 1px solid var(--line); border-radius: 12px; }
+.booking-card h2 { margin-bottom: 8px; font: 700 18px 'Manrope', sans-serif; }
+.booking-card p { margin: 5px 0; color: var(--muted); font-size: 13px; }
+@media (max-width: 700px) { .main-nav { gap: 10px; font-size: 10px; } .form-card { margin: 30px auto; padding: 21px; } }
 
 @media (max-width: 960px) {
   .filter-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -42,3 +42,9 @@
 - **Asked:** Add an accessible no-framework event browsing and checkout website backed by mock data through a small API module.
 - **Returned:** Added home and event pages, safe DOM helpers, mock events/API, responsive styling, ticket selection, a two-minute countdown and retryable mock payment decline.
 - **Review and changes:** Kept all event-provided values as text nodes/textContent; the page modules call `api.js` and do not call `fetch`. Prices are formatted in one shared function. No unresolved rules.
+
+## Build 7
+
+- **Asked:** Add password-based signup/login, signed bearer tokens, role and ownership checks, and real browser pages for login, ticket history, and organizer event creation.
+- **Returned:** Added scrypt password hashing, HS256 token verification, auth routes and guards, repository user methods, SQLite user migration, organizer ownership checks, attendee-only booking access, and browser pages that call the API module.
+- **Review and changes:** Replaced the old `x-user-id` examples and API tests with bearer-token flows. Public signup is limited to attendee and organizer roles so an unauthenticated visitor cannot make a staff account. `npm test` passed all 52 tests, including the new signup/login, invalid and expired token, role authorization, and cross-user privacy tests.
