@@ -3,12 +3,55 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Event Ticketing</title>
+    <meta name="description" content="Find live events and book your tickets.">
+    <title>Discover events · Ticketly</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <script type="module" src="/js/pages/home.js"></script>
   </head>
   <body>
-    <main>
-      <h1>Event Ticketing</h1>
-      <p>The Build 3 server is running.</p>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Ticketly home"><span class="brand-mark" aria-hidden="true">T</span>ticketly</a>
+      <span class="header-note">Make a day of it.</span>
+    </header>
+    <main class="page-shell">
+      <section class="hero">
+        <p class="eyebrow">FIND YOUR NEXT GOOD DAY</p>
+        <h1>Experiences worth<br><span>leaving home for.</span></h1>
+        <p class="hero-copy">Discover live music, ideas and moments happening near you.</p>
+        <form id="event-filters" class="filter-panel" aria-label="Filter events">
+          <div class="field field-search">
+            <label for="search">Search events</label>
+            <input id="search" name="q" type="search" placeholder="Try jazz, design, food…">
+          </div>
+          <div class="field">
+            <label for="city">City</label>
+            <input id="city" name="city" type="text" placeholder="Any city">
+          </div>
+          <div class="field">
+            <label for="max-price">Maximum ticket price (₦)</label>
+            <input id="max-price" name="maxPrice" type="number" min="0" step="1" placeholder="Any price">
+          </div>
+          <div class="field">
+            <label for="sort">Sort by</label>
+            <select id="sort" name="sort">
+              <option value="date">Soonest</option>
+              <option value="price">Lowest price</option>
+              <option value="availability">Most seats</option>
+            </select>
+          </div>
+          <button class="button button-primary filter-button" type="submit">Find events <span aria-hidden="true">→</span></button>
+        </form>
+      </section>
+
+      <section class="events-section" aria-labelledby="events-heading">
+        <div class="section-heading">
+          <div><p class="eyebrow">CURATED FOR YOU</p><h2 id="events-heading">Coming up</h2></div>
+          <p id="event-count" class="muted" aria-live="polite"></p>
+        </div>
+        <p id="page-message" class="message" role="status" hidden></p>
+        <div id="event-list" class="event-grid" aria-live="polite"></div>
+      </section>
     </main>
+    <footer class="site-footer"><span>ticketly</span><span>Good times, booked simply.</span></footer>
   </body>
 </html>

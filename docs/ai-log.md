@@ -36,3 +36,9 @@
 - **Asked:** Fix overselling inside SQLite with one conditional seat-reservation statement, test 50 simultaneous bookings, and show results before and after.
 - **Returned:** Added `reserveTickets` to both repository implementations. SQLite uses one `UPDATE ... SET sold = sold + ? ... AND sold + ? <= capacity`; the service uses the affected-row result before saving the booking.
 - **Review and changes:** `npm test` passed all 49 tests. The new oversell test gets exactly one success and 49 `SOLD_OUT` responses. The demo now compares the unsafe flow (50 successes for 1 seat) with the fixed flow (1 success, 49 rejected). No unresolved rules.
+
+## Build 6
+
+- **Asked:** Add an accessible no-framework event browsing and checkout website backed by mock data through a small API module.
+- **Returned:** Added home and event pages, safe DOM helpers, mock events/API, responsive styling, ticket selection, a two-minute countdown and retryable mock payment decline.
+- **Review and changes:** Kept all event-provided values as text nodes/textContent; the page modules call `api.js` and do not call `fetch`. Prices are formatted in one shared function. No unresolved rules.
