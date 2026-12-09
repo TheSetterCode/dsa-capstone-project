@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ticket check-in · Ticketly</title><link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/pages/checkin.js"></script>
+</head>
+<body>
+  <header class="site-header"><a class="brand" href="/">ticketly</a><a class="back-link" href="/tickets.html">My tickets</a></header>
+  <main class="page-shell"><section class="events-section">
+    <p class="eyebrow">STAFF TOOL</p><h1>Check in a ticket</h1>
+    <p id="checkin-message" class="message" role="status"></p>
+    <form id="checkin-form" class="stack-list">
+      <label for="event-id">Event ID</label><input id="event-id" name="eventId" required autocomplete="off">
+      <label for="ticket-code">Ticket code</label><textarea id="ticket-code" name="code" required rows="4" autocomplete="off"></textarea>
+      <button class="button button-primary" type="submit">Check in</button>
+    </form>
+    <div class="stack-list"><button id="scan-button" class="button button-secondary" type="button">Scan with camera</button><video id="camera" playsinline hidden></video></div>
+  </section></main>
+</body>
+</html>

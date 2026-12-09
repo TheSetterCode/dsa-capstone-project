@@ -24,6 +24,7 @@ function bookingFromRow(row) {
     tierId: row.tier_id, attendeeName: row.attendee_name, quantity: row.quantity,
     totalCents: row.total_cents, status: row.status, createdAt: row.created_at,
     paidAt: row.paid_at, cancelledAt: row.cancelled_at, refundCents: row.refund_cents ?? 0,
+    checkedInAt: row.checked_in_at ?? null,
   };
 }
 
@@ -205,6 +206,12 @@ export function createSQLiteRepository(database = getDatabase()) {
         insertBooking(booking);
         return { kind: 'ACCEPTED', booking: bookingFromRow(database.prepare('SELECT * FROM bookings WHERE id = ?').get(booking.id)) };
       });
+    },
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const changed = database.prepare("UPDATE bookings SET status = 'CHECKED_IN', checked_in_at = ? WHERE reference = ? AND event_id = ? AND status = 'PAID'")
+        .run(checkedInAt, reference, eventId);
+      if (Number(changed.changes) !== 1) return null;
+      return bookingFromRow(database.prepare('SELECT * FROM bookings WHERE reference = ?').get(reference));
     },
   };
 }

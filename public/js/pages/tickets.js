@@ -1,9 +1,10 @@
 import {
   acceptWaitlistOffer, cancelBooking, getEvent, getRefundPreview,
-  listMyBookings, listWaitlistOffers, pay,
+  listMyBookings, listWaitlistOffers, pay, getTicketCode,
 } from '../api.js';
 import { getToken, clearSession } from '../session.js';
 import { el, formatPrice } from '../ui.js';
+import { createQrSvg } from '../qr.js';
 
 const message = document.querySelector('#tickets-message');
 const list = document.querySelector('#tickets-list');
@@ -84,17 +85,25 @@ async function render() {
         } catch (error) { showMessage(error.error?.message ?? 'Payment failed.', true); }
       });
       detail.append(paymentForm);
-    } else if (booking.status === 'PAID') {
-      detail.append(el('button', { className: 'button button-secondary', type: 'button', onClick: async () => {
-        try {
-          const preview = await getRefundPreview(booking.reference);
-          const refundCents = preview.amountCents;
-          if (!window.confirm(`Cancel this booking? Your refund will be ${formatPrice(refundCents)}.`)) return;
-          const result = await cancelBooking(booking.reference);
-          showMessage(`Booking cancelled. Refund: ${formatPrice(result.refundCents)}.`);
-          await render();
-        } catch (error) { showMessage(error.error?.message ?? 'Could not cancel this booking.', true); }
-      } }, 'Cancel booking'));
+    } else if (booking.status === 'PAID' || booking.status === 'CHECKED_IN') {
+      const qrBox = el('div', { className: 'ticket-qr', role: 'group', 'aria-label': 'Ticket check-in code' }, 'Loading ticket code…');
+      try {
+        const { code } = await getTicketCode(booking.reference);
+        qrBox.replaceChildren(createQrSvg(code));
+      } catch { qrBox.textContent = 'Ticket code could not be loaded. Refresh this page to try again.'; }
+      detail.append(qrBox);
+      if (booking.status === 'PAID') {
+        detail.append(el('button', { className: 'button button-secondary', type: 'button', onClick: async () => {
+          try {
+            const preview = await getRefundPreview(booking.reference);
+            const refundCents = preview.amountCents;
+            if (!window.confirm(`Cancel this booking? Your refund will be ${formatPrice(refundCents)}.`)) return;
+            const result = await cancelBooking(booking.reference);
+            showMessage(`Booking cancelled. Refund: ${formatPrice(result.refundCents)}.`);
+            await render();
+          } catch (error) { showMessage(error.error?.message ?? 'Could not cancel this booking.', true); }
+        } }, 'Cancel booking'));
+      }
     }
     return detail;
   }));

@@ -91,5 +91,12 @@ export function createMemoryRepository() {
       bookings.set(booking.id, structuredClone(booking));
       return { kind: 'ACCEPTED', booking: structuredClone(booking), entry: structuredClone(entry) };
     },
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const booking = [...bookings.values()].find((value) => value.reference === reference);
+      if (!booking || booking.status !== 'PAID' || booking.eventId !== eventId) return null;
+      booking.status = 'CHECKED_IN';
+      booking.checkedInAt = checkedInAt;
+      return structuredClone(booking);
+    },
   };
 }

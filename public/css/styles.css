@@ -143,6 +143,9 @@ h1, h2, h3, p { margin-top: 0; }
 .text-button { border: 0; padding: 0; background: none; color: var(--green); text-decoration: underline; cursor: pointer; font: inherit; }
 .stack-list { display: grid; gap: 14px; }
 .booking-card { padding: 20px; border: 1px solid var(--line); border-radius: 12px; }
+.ticket-qr { display: grid; justify-items: start; margin: 16px 0; }
+.ticket-qr-code { display: block; width: min(220px, 100%); height: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.stack-list video { width: min(100%, 480px); border-radius: 10px; }
 .booking-card h2 { margin-bottom: 8px; font: 700 18px 'Manrope', sans-serif; }
 .booking-card p { margin: 5px 0; color: var(--muted); font-size: 13px; }
 @media (max-width: 700px) { .main-nav { gap: 10px; font-size: 10px; } .form-card { margin: 30px auto; padding: 21px; } }

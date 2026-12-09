@@ -2,3 +2,5 @@ docs/*-explained.md
 data/
 .env
 .env.*
+!.env.example
+docs/builds-1-to-9-explained.md

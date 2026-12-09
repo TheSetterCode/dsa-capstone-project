@@ -15,6 +15,9 @@ import { systemClock } from '../lib/clock.js';
 import { createAuthService } from '../services/authService.js';
 import { requireRole, requireUser } from './guards.js';
 import { registerAuthRoutes } from '../routes/auth.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
+import { applySecurityHeaders } from './securityHeaders.js';
+import { createTicketCode, admitTicket } from '../services/checkinService.js';
 
 const publicDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public');
 const mimeTypes = new Map([
@@ -68,8 +71,11 @@ export function createApiServer({
   repository = createMemoryRepository(), paymentGateway = createMockPaymentGateway(),
   clock = systemClock, holdDurationMs = DEFAULT_BOOKING_HOLD_MS,
   offerDurationMs = DEFAULT_OFFER_DURATION_MS,
+  ticketTokenSecret = process.env.TICKET_TOKEN_SECRET,
 } = {}) {
   const router = createRouter();
+  const loginLimiter = createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 });
+  const checkinLimiter = createRateLimiter({ limit: 20, windowMs: 60 * 1000 });
   const authService = createAuthService(repository);
   registerAuthRoutes(router, authService);
   router.add('GET', '/health', () => ({ status: 200, body: { status: 'ok' } }));
@@ -126,6 +132,16 @@ export function createApiServer({
     const booking = await getBookingForUser(repository, params.reference, user.id);
     return { status: 200, body: booking };
   });
+  router.add('GET', '/api/bookings/:reference/ticket-token', async ({ request, params }) => {
+    const user = requireRole(await requireUser(request, authService), 'attendee');
+    const code = await createTicketCode(repository, params.reference, user.id, { secret: ticketTokenSecret, issuedAt: Math.floor(clock.now().getTime() / 1000) });
+    return { status: 200, body: { code } };
+  });
+  router.add('POST', '/api/checkin', async ({ request }) => {
+    const staff = requireRole(await requireUser(request, authService), 'staff');
+    const result = await admitTicket(repository, { ...request.body, role: staff.role }, { secret: ticketTokenSecret, now: clock.now() });
+    return { status: 200, body: result };
+  });
   router.add('POST', '/api/bookings/:reference/pay', async ({ request, params }) => {
     const user = requireRole(await requireUser(request, authService), 'attendee');
     if (!['tok_success', 'tok_declined'].includes(request.body?.paymentToken)) {
@@ -161,7 +177,16 @@ export function createApiServer({
   });
 
   return createServer(async (request, response) => {
+    applySecurityHeaders(response);
     try {
+      const pathname = new URL(request.url, 'http://localhost').pathname;
+      const ip = request.socket.remoteAddress ?? 'unknown';
+      if (request.method === 'POST' && pathname === '/api/auth/login' && !loginLimiter.consume(ip)) {
+        throw new DomainError('Too many login attempts. Try again later.', 'RATE_LIMITED');
+      }
+      if (request.method === 'POST' && pathname === '/api/checkin' && !checkinLimiter.consume(ip)) {
+        throw new DomainError('Too many check-in attempts. Try again later.', 'RATE_LIMITED');
+      }
       if (request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH') {
         request.body = await readJson(request);
       }
@@ -170,7 +195,6 @@ export function createApiServer({
         sendJson(response, result.status ?? 200, result.body ?? {});
         return;
       }
-      const pathname = new URL(request.url, 'http://localhost').pathname;
       if (pathname.startsWith('/api/')) {
         sendJson(response, 404, { error: { code: 'NOT_FOUND', message: 'API route was not found' } });
         return;
@@ -181,12 +205,13 @@ export function createApiServer({
       }
       sendJson(response, 404, { error: { code: 'NOT_FOUND', message: 'Resource was not found' } });
     } catch (error) {
-      const status = error.code === 'BAD_JSON' || error.code === 'VALIDATION' ? 400
+      const status = error.code === 'BAD_JSON' || error.code === 'VALIDATION' || error.code === 'INVALID' ? 400
         : error.code === 'PAYLOAD_TOO_LARGE' ? 413
           : error.code === 'FORBIDDEN' ? 403
         : error.code === 'NOT_FOUND' ? 404
           : error.code === 'UNAUTHENTICATED' || error.code === 'INVALID_CREDENTIALS' ? 401
-              : error.code === 'EMAIL_TAKEN' ? 409
+              : error.code === 'EMAIL_TAKEN' || error.code === 'DUPLICATE_SCAN' ? 409
+              : error.code === 'RATE_LIMITED' ? 429
               : ['INVALID_TRANSITION', 'INVALID_STATE', 'EVENT_STARTED', 'BOOKING_EXPIRED', 'OFFER_EXPIRED', 'NOT_SOLD_OUT', 'ALREADY_ON_WAITLIST', 'REFUND_DECLINED'].includes(error.code) ? 409
                 : error.code === 'PAYMENT_DECLINED' ? 402 : 500;
       const code = error instanceof DomainError ? error.code : 'INTERNAL_ERROR';
